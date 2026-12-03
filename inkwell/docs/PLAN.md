@@ -25,7 +25,7 @@ Not a clone: no GoodNotes assets, icons, name, or trade dress.
 <Notebook>.nb/
 ├── manifest.json
 ├── pages/<uuid>.drawing
-├── pages/<uuid>.background.pdf   (Phase 2)
+├── pdf/<uuid>.pdf                (Phase 2)
 ├── audio/<uuid>.m4a              (Phase 3)
 └── timeline.json                 (Phase 3)
 ```
@@ -37,7 +37,7 @@ security-scoped iCloud Drive folder later.
 
 0. Project + library + package storage (done)
 1. PencilKit canvas, tool palette, pages, backgrounds (done)
-2. PDF import/annotation, PDF export/print
+2. PDF import/annotation, PDF export/print (done)
 3. Audio recording + stroke timeline replay
 4. iPhone capture/reader, Mac polish, icon
 5. iCloud Drive folder sync + conflict handling, device install
@@ -52,6 +52,19 @@ security-scoped iCloud Drive folder later.
 - Eraser is `PKEraserTool(.bitmap, width:)`; highlighter is `PKInkingTool(.marker)`.
 - Finger drawing is on by default so the app is testable before an Apple Pencil
   arrives. Turn it off in the page options menu for palm rejection.
+
+## PDF notes (Phase 2)
+
+- Import copies the PDF into the notebook package as `pdf/<uuid>.pdf`; each PDF
+  page becomes a normal `PageRef` that points at the shared asset by index.
+- The imported page is aspect-fit under the ink canvas with a 24 pt margin.
+  Ink coordinates still use the fixed 1024×1448 canvas.
+- Export renders the whole notebook or just the current page at real A4 size
+  (595×842 pt) with `UIGraphicsPDFRenderer`: paper, PDF page (vector), then ink.
+- Print uses `UIPrintInteractionController` with the exported PDF, so the print
+  dialog sees a correctly sized document.
+- PDF pages keep the import's own layout; the blank/lined/grid background menu
+  is hidden for them.
 
 ## Sync design (Phase 5)
 

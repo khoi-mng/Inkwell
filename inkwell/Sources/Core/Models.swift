@@ -1,7 +1,7 @@
 import Foundation
 
 enum NotebookSchema {
-    static let current = 1
+    static let current = 2
 }
 
 enum PageBackground: String, Codable, CaseIterable, Hashable, Sendable {
@@ -23,12 +23,23 @@ struct PageRef: Codable, Identifiable, Hashable, Sendable {
     var background: PageBackground
     var drawingPath: String
     var pdfPath: String?
+    var pdfPageIndex: Int?
 
-    init(id: UUID = UUID(), background: PageBackground = .blank) {
+    init(
+        id: UUID = UUID(),
+        background: PageBackground = .blank,
+        pdfPath: String? = nil,
+        pdfPageIndex: Int? = nil
+    ) {
         self.id = id
         self.background = background
         self.drawingPath = "pages/\(id.uuidString).drawing"
-        self.pdfPath = nil
+        self.pdfPath = pdfPath
+        self.pdfPageIndex = pdfPageIndex
+    }
+
+    var hasPDF: Bool {
+        pdfPath != nil && pdfPageIndex != nil
     }
 }
 

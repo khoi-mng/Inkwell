@@ -72,6 +72,14 @@ actor NotebookStore {
     // MARK: - Pages
 
     func insertPage(_ page: PageRef, notebookID: UUID, after pageID: UUID?) throws -> NotebookManifest {
+        try insertPages([page], notebookID: notebookID, after: pageID)
+    }
+
+    func insertPages(_ pages: [PageRef], notebookID: UUID, after pageID: UUID?) throws -> NotebookManifest {
+        guard !pages.isEmpty else {
+            return try readManifest(in: packageURL(for: notebookID))
+        }
+
         var manifest = try readManifest(in: packageURL(for: notebookID))
 
         let index: Int
@@ -80,7 +88,7 @@ actor NotebookStore {
         } else {
             index = manifest.pages.count
         }
-        manifest.pages.insert(page, at: index)
+        manifest.pages.insert(contentsOf: pages, at: index)
 
         try FileManager.default.createDirectory(
             at: pagesURL(for: notebookID),
@@ -117,6 +125,25 @@ actor NotebookStore {
         return try persist(manifest, notebookID: notebookID)
     }
 
+    // MARK: - PDF assets
+
+    /// Copies an imported PDF into the notebook package and returns its
+    /// notebook-relative path. One asset can back many pages.
+    func addPDFAsset(_ data: Data, notebookID: UUID, assetID: UUID) throws -> String {
+        let relativePath = "pdf/\(assetID.uuidString).pdf"
+        let url = assetURL(notebookID: notebookID, relativePath: relativePath)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try data.write(to: url, options: .atomic)
+        return relativePath
+    }
+
+    nonisolated func assetURL(notebookID: UUID, relativePath: String) -> URL {
+        packageURL(for: notebookID).appendingPathComponent(relativePath)
+    }
+
     // MARK: - Drawings
 
     func saveDrawing(notebookID: UUID, pageID: UUID, data: Data) throws {
@@ -143,6 +170,7 @@ actor NotebookStore {
 
     private func persist(_ manifest: NotebookManifest, notebookID: UUID) throws -> NotebookManifest {
         var updated = manifest
+        updated.schemaVersion = NotebookSchema.current
         updated.modifiedAt = Date()
         try write(updated, to: packageURL(for: notebookID))
         return updated
@@ -162,7 +190,7 @@ actor NotebookStore {
         try data.write(to: package.appendingPathComponent("manifest.json"), options: [.atomic])
     }
 
-    private func packageURL(for id: UUID) -> URL {
+    private nonisolated func packageURL(for id: UUID) -> URL {
         root.appendingPathComponent("\(id.uuidString).nb", isDirectory: true)
     }
 }

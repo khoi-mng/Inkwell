@@ -3,7 +3,8 @@
 A GoodNotes-class handwriting notebook for **iPad, iPhone and Mac**, built from scratch.
 Personal project — own branding, own UI, own file format.
 
-Phase 0 scaffold: library UI + notebook package storage. Ink, PDF, audio and sync land in later phases.
+Phase 2 complete: handwriting, pages, PDF import/annotation, PDF export and print.
+Audio and sync land in later phases.
 
 ## Requirements
 
@@ -28,7 +29,7 @@ open Inkwell.xcodeproj
 The Mac target is **Mac Catalyst**, not native macOS: PencilKit's `PKCanvasView`
 does not exist on native macOS, so Catalyst is what lets the Mac app reuse the
 iPad canvas and the exact same `.drawing` files. Re-run `xcodegen generate`
-after pulling changes to `project.yml`.
+after pulling new source files or changing `project.yml`.
 
 Bundle ID is `com.inkwell.app` — change it and the display name to whatever you like.
 
@@ -49,15 +50,26 @@ Notebooks are folders ending in `.nb`:
 Notebooks/
 └── <uuid>.nb/
     ├── manifest.json
-    └── pages/
-        └── <uuid>.drawing     # PencilKit PKDrawing data
+    ├── pages/
+    │   └── <uuid>.drawing     # PencilKit PKDrawing data
+    └── pdf/
+        └── <uuid>.pdf         # imported PDF, shared by its pages
 ```
 
 - iOS / iPadOS: `Documents/Notebooks`
 - Mac Catalyst: `~/Library/Containers/com.inkwell.app/Data/Library/Application Support/Notebooks`
 
 The store is behind an actor (`NotebookStore`) so the location can move to an
-iCloud Drive folder without touching the UI.
+iCloud Drive folder without changing the UI.
+
+## PDF workflow
+
+- **Import:** open a notebook, tap **Import PDF**, pick a file. Every PDF page
+  is inserted after the current page and becomes an annotatable Inkwell page.
+- **Annotate:** write over the PDF with the same pen, highlighter and eraser.
+- **Export:** the **Export** menu shares or prints the whole notebook, or only
+  the page you are looking at. Output is A4 at 72 dpi with vector PDF content
+  and rasterized ink.
 
 ## Phases
 
@@ -65,8 +77,8 @@ iCloud Drive folder without touching the UI.
 |---|---|---|
 | 0 | Xcode project, library, notebook packages | done |
 | 1 | PencilKit canvas, tools, pages, backgrounds | done |
-| 2 | PDF import/annotation, export/print | next |
-| 3 | Audio recording + stroke timeline replay | |
+| 2 | PDF import/annotation, export/print | done |
+| 3 | Audio recording + stroke timeline replay | next |
 | 4 | iPhone capture/reader, Mac polish, app icon | |
 | 5 | iCloud Drive folder sync, conflict tests, device install | |
 

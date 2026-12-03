@@ -1,11 +1,14 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct NotebookView: View {
     @State private var model: NotebookEditorModel
     @State private var canvas = InkCanvasController()
     @State private var showPages = false
     @State private var showingDeletePage = false
+    @State private var showImporter = false
+    @State private var exportItem: ExportItem?
     @AppStorage("inkwell.allowFingerDrawing") private var allowFingerDrawing = true
 
     private let onClose: (() -> Void)?
@@ -61,6 +64,32 @@ struct NotebookView: View {
                 Task { await model.deleteCurrentPage() }
             }
         }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.pdf],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                Task { await model.importPDF(from: url) }
+            case .failure(let error):
+                model.reportError(error.localizedDescription)
+            }
+        }
+        .sheet(item: $exportItem) { item in
+            ShareSheet(items: [item.url])
+        }
+        .overlay {
+            if model.isImporting {
+                ProgressView("Importing PDF…")
+                    .padding(20)
+                    .background(
+                        .regularMaterial,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+            }
+        }
     }
 
     // MARK: - Page
@@ -90,7 +119,12 @@ struct NotebookView: View {
         let scale = fitScale(for: size)
 
         return ZStack {
-            PageBackgroundView(background: page.background)
+            if page.hasPDF {
+                Color.white
+                PDFPageBackgroundView(page: model.pdfPage(for: page))
+            } else {
+                PageBackgroundView(background: page.background)
+            }
 
             InkCanvas(
                 drawingData: model.data(for: page),
@@ -178,16 +212,56 @@ struct NotebookView: View {
                 Label("Pages", systemImage: "square.stack")
             }
 
+            Button {
+                showImporter = true
+            } label: {
+                Label("Import PDF", systemImage: "doc.badge.plus")
+            }
+
+            Menu {
+                Button {
+                    exportAndShare(currentPageOnly: false)
+                } label: {
+                    Label("Share Notebook PDF", systemImage: "square.and.arrow.up")
+                }
+
+                Button {
+                    exportAndShare(currentPageOnly: true)
+                } label: {
+                    Label("Share This Page", systemImage: "square.and.arrow.up.on.square")
+                }
+
+                Divider()
+
+                Button {
+                    exportAndPrint(currentPageOnly: false)
+                } label: {
+                    Label("Print Notebook", systemImage: "printer")
+                }
+
+                Button {
+                    exportAndPrint(currentPageOnly: true)
+                } label: {
+                    Label("Print This Page", systemImage: "printer.dotmatrix")
+                }
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }
+
             Menu {
                 if let page = model.currentPage {
-                    ForEach(PageBackground.allCases, id: \.self) { background in
-                        Button {
-                            Task { await model.setBackground(background) }
-                        } label: {
-                            if page.background == background {
-                                Label(background.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(background.displayName)
+                    if page.hasPDF {
+                        Label("PDF Page", systemImage: "doc.richtext")
+                    } else {
+                        ForEach(PageBackground.allCases, id: \.self) { background in
+                            Button {
+                                Task { await model.setBackground(background) }
+                            } label: {
+                                if page.background == background {
+                                    Label(background.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(background.displayName)
+                                }
                             }
                         }
                     }
@@ -211,4 +285,52 @@ struct NotebookView: View {
             }
         }
     }
+
+    // MARK: - Export
+
+    private func exportAndShare(currentPageOnly: Bool) {
+        Task { @MainActor in
+            guard let url = await model.exportPDF(currentPageOnly: currentPageOnly) else { return }
+            exportItem = ExportItem(url: url)
+        }
+    }
+
+    private func exportAndPrint(currentPageOnly: Bool) {
+        Task { @MainActor in
+            guard let url = await model.exportPDF(currentPageOnly: currentPageOnly) else { return }
+            printPDF(url)
+        }
+    }
+
+    private func printPDF(_ url: URL) {
+        let info = UIPrintInfo.printInfo()
+        info.jobName = model.manifest.title
+        info.outputType = .general
+
+        let controller = UIPrintInteractionController.shared
+        controller.printInfo = info
+        controller.printingItem = url
+
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first {
+            controller.present(
+                from: CGRect(
+                    x: window.bounds.midX,
+                    y: window.bounds.midY,
+                    width: 1,
+                    height: 1
+                ),
+                in: window,
+                animated: true,
+                completionHandler: nil
+            )
+        } else {
+            controller.present(animated: true, completionHandler: nil)
+        }
+    }
+}
+
+private struct ExportItem: Identifiable {
+    let id = UUID()
+    let url: URL
 }

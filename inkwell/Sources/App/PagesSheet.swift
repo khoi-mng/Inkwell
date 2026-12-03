@@ -18,7 +18,7 @@ struct PagesSheet: View {
 
                             Spacer()
 
-                            Text(page.background.displayName)
+                            Text(page.hasPDF ? "PDF" : page.background.displayName)
                                 .foregroundStyle(.secondary)
 
                             if index == model.currentPageIndex {
