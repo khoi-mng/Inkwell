@@ -26,8 +26,9 @@ Not a clone: no GoodNotes assets, icons, name, or trade dress.
 ├── manifest.json
 ├── pages/<uuid>.drawing
 ├── pdf/<uuid>.pdf                (Phase 2)
-├── audio/<uuid>.m4a              (Phase 3)
-└── timeline.json                 (Phase 3)
+└── audio/
+    ├── <uuid>.m4a                (Phase 3)
+    └── <uuid>.timeline.json      (Phase 3)
 ```
 
 `NotebookStore` is an actor so the root URL can switch from local Documents to a
@@ -38,8 +39,8 @@ security-scoped iCloud Drive folder later.
 0. Project + library + package storage (done)
 1. PencilKit canvas, tool palette, pages, backgrounds (done)
 2. PDF import/annotation, PDF export/print (done)
-3. Audio recording + stroke timeline replay
-4. iPhone capture/reader, Mac polish, icon
+3. Audio recording + stroke timeline replay (done)
+4. iPhone capture/reader, Mac polish, icon (next)
 5. iCloud Drive folder sync + conflict handling, device install
 
 ## Canvas notes (Phase 1)
@@ -66,6 +67,26 @@ security-scoped iCloud Drive folder later.
 - PDF pages keep the import's own layout; the blank/lined/grid background menu
   is hidden for them.
 
+## Audio notes (Phase 3)
+
+- Recordings are **per page** in v1: `audio/<page-id>.m4a` plus
+  `audio/<page-id>.timeline.json`. The manifest stores `audioPath` and
+  `audioDuration` on the page.
+- Recording writes AAC mono at 44.1 kHz / 64 kbps into the temporary directory;
+  on stop it is copied into the notebook package atomically. A failed start
+  never destroys an existing recording.
+- PencilKit strokes have no timestamps, so every drawing change is diffed by a
+  stable FNV-1a fingerprint over the stroke geometry. New strokes are tagged
+  with the audio clock's current time. Fingerprints survive relaunch; Swift's
+  `Hasher` would not.
+- Playback uses a separate read-only `PKCanvasView` overlay, so the live canvas
+  and its undo stack are never modified. Strokes without a timestamp (drawn
+  outside the recording) stay visible.
+- Recording stops on page switch, page add/delete, PDF import, app backgrounding
+  and leaving the editor.
+- Limitation: erasing or undoing during a recording can move a stroke's reveal
+  time to the edit time; playback reveals ink but does not replay erasures.
+
 ## Sync design (Phase 5)
 
 - User picks a folder in iCloud Drive once (document picker).
@@ -77,6 +98,6 @@ security-scoped iCloud Drive folder later.
 ## Open questions
 
 - Notebook templates beyond blank/lined/grid?
-- Audio: per notebook or per page?
+- Audio: multi-page lecture recording instead of one clip per page?
 - Page size: fixed A4/Letter, or infinite canvas?
 - Max PDF size for import?

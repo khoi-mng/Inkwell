@@ -10,6 +10,7 @@ struct NotebookView: View {
     @State private var showImporter = false
     @State private var exportItem: ExportItem?
     @AppStorage("inkwell.allowFingerDrawing") private var allowFingerDrawing = true
+    @Environment(\.scenePhase) private var scenePhase
 
     private let onClose: (() -> Void)?
 
@@ -29,10 +30,12 @@ struct NotebookView: View {
 
             pageNavigation
 
+            AudioBar(model: model)
+
             ToolPalette(
                 tool: $model.tool,
-                canUndo: canvas.canUndo,
-                canRedo: canvas.canRedo,
+                canUndo: canvas.canUndo && !model.isPlaybackActive,
+                canRedo: canvas.canRedo && !model.isPlaybackActive,
                 onUndo: { canvas.undo() },
                 onRedo: { canvas.redo() }
             )
@@ -49,8 +52,18 @@ struct NotebookView: View {
             }
         }
         .onDisappear {
-            Task { await model.flushDrawings() }
+            model.stopPlayback()
+            Task {
+                await model.stopRecording()
+                await model.flushDrawings()
+            }
             onClose?()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                Task { await model.stopRecording() }
+                model.pausePlayback()
+            }
         }
         .sheet(isPresented: $showPages) {
             PagesSheet(model: model)
@@ -135,6 +148,13 @@ struct NotebookView: View {
                     model.updateDrawing(data, for: page.id)
                 }
             )
+            .opacity(model.isPlaybackActive ? 0 : 1)
+            .allowsHitTesting(!model.isPlaybackActive)
+
+            if let replay = model.replayDrawing {
+                ReplayCanvas(drawing: replay)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(width: PageMetrics.size.width, height: PageMetrics.size.height)
         .clipShape(RoundedRectangle(cornerRadius: PageMetrics.cornerRadius, style: .continuous))

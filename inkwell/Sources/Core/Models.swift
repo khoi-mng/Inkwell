@@ -1,7 +1,7 @@
 import Foundation
 
 enum NotebookSchema {
-    static let current = 2
+    static let current = 3
 }
 
 enum PageBackground: String, Codable, CaseIterable, Hashable, Sendable {
@@ -24,22 +24,32 @@ struct PageRef: Codable, Identifiable, Hashable, Sendable {
     var drawingPath: String
     var pdfPath: String?
     var pdfPageIndex: Int?
+    var audioPath: String?
+    var audioDuration: TimeInterval?
 
     init(
         id: UUID = UUID(),
         background: PageBackground = .blank,
         pdfPath: String? = nil,
-        pdfPageIndex: Int? = nil
+        pdfPageIndex: Int? = nil,
+        audioPath: String? = nil,
+        audioDuration: TimeInterval? = nil
     ) {
         self.id = id
         self.background = background
         self.drawingPath = "pages/\(id.uuidString).drawing"
         self.pdfPath = pdfPath
         self.pdfPageIndex = pdfPageIndex
+        self.audioPath = audioPath
+        self.audioDuration = audioDuration
     }
 
     var hasPDF: Bool {
         pdfPath != nil && pdfPageIndex != nil
+    }
+
+    var hasAudio: Bool {
+        audioPath != nil
     }
 }
 

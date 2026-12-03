@@ -18,6 +18,12 @@ struct PagesSheet: View {
 
                             Spacer()
 
+                            if page.hasAudio {
+                                Image(systemName: "waveform")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
                             Text(page.hasPDF ? "PDF" : page.background.displayName)
                                 .foregroundStyle(.secondary)
 

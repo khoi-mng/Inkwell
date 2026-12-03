@@ -107,6 +107,12 @@ actor NotebookStore {
         try? FileManager.default.removeItem(
             at: pagesURL(for: notebookID).appendingPathComponent("\(pageID.uuidString).drawing")
         )
+        try? FileManager.default.removeItem(
+            at: audioURL(notebookID: notebookID, pageID: pageID)
+        )
+        try? FileManager.default.removeItem(
+            at: timelineURL(notebookID: notebookID, pageID: pageID)
+        )
         return try persist(manifest, notebookID: notebookID)
     }
 
@@ -142,6 +148,77 @@ actor NotebookStore {
 
     nonisolated func assetURL(notebookID: UUID, relativePath: String) -> URL {
         packageURL(for: notebookID).appendingPathComponent(relativePath)
+    }
+
+    // MARK: - Audio
+
+    nonisolated func audioURL(notebookID: UUID, pageID: UUID) -> URL {
+        packageURL(for: notebookID)
+            .appendingPathComponent("audio", isDirectory: true)
+            .appendingPathComponent("\(pageID.uuidString).m4a")
+    }
+
+    nonisolated func timelineURL(notebookID: UUID, pageID: UUID) -> URL {
+        packageURL(for: notebookID)
+            .appendingPathComponent("audio", isDirectory: true)
+            .appendingPathComponent("\(pageID.uuidString).timeline.json")
+    }
+
+    /// Moves a finished recording from the temporary directory into the
+    /// notebook package and returns its notebook-relative path.
+    func saveAudioFile(_ source: URL, notebookID: UUID, pageID: UUID) throws -> String {
+        let destination = audioURL(notebookID: notebookID, pageID: pageID)
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        let data = try Data(contentsOf: source)
+        try data.write(to: destination, options: .atomic)
+        try? FileManager.default.removeItem(at: source)
+
+        return "audio/\(pageID.uuidString).m4a"
+    }
+
+    func saveTimeline(_ timeline: StrokeTimeline, notebookID: UUID, pageID: UUID) throws {
+        let url = timelineURL(notebookID: notebookID, pageID: pageID)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let data = try encoder.encode(timeline)
+        try data.write(to: url, options: .atomic)
+    }
+
+    func loadTimeline(notebookID: UUID, pageID: UUID) throws -> StrokeTimeline? {
+        let url = timelineURL(notebookID: notebookID, pageID: pageID)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let data = try Data(contentsOf: url)
+        return try decoder.decode(StrokeTimeline.self, from: data)
+    }
+
+    func deleteAudio(notebookID: UUID, pageID: UUID) {
+        try? FileManager.default.removeItem(
+            at: audioURL(notebookID: notebookID, pageID: pageID)
+        )
+        try? FileManager.default.removeItem(
+            at: timelineURL(notebookID: notebookID, pageID: pageID)
+        )
+    }
+
+    func setAudio(
+        relativePath: String?,
+        duration: TimeInterval?,
+        pageID: UUID,
+        notebookID: UUID
+    ) throws -> NotebookManifest {
+        var manifest = try readManifest(in: packageURL(for: notebookID))
+        guard let index = manifest.pages.firstIndex(where: { $0.id == pageID }) else {
+            return manifest
+        }
+        manifest.pages[index].audioPath = relativePath
+        manifest.pages[index].audioDuration = duration
+        return try persist(manifest, notebookID: notebookID)
     }
 
     // MARK: - Drawings

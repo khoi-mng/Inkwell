@@ -3,8 +3,8 @@
 A GoodNotes-class handwriting notebook for **iPad, iPhone and Mac**, built from scratch.
 Personal project — own branding, own UI, own file format.
 
-Phase 2 complete: handwriting, pages, PDF import/annotation, PDF export and print.
-Audio and sync land in later phases.
+Phase 3 complete: handwriting, pages, PDF import/annotation, PDF export and print,
+plus audio recording that replays your strokes. Sync lands in a later phase.
 
 ## Requirements
 
@@ -52,8 +52,11 @@ Notebooks/
     ├── manifest.json
     ├── pages/
     │   └── <uuid>.drawing     # PencilKit PKDrawing data
-    └── pdf/
-        └── <uuid>.pdf         # imported PDF, shared by its pages
+    ├── pdf/
+    │   └── <uuid>.pdf         # imported PDF, shared by its pages
+    └── audio/
+        ├── <uuid>.m4a         # AAC recording for one page
+        └── <uuid>.timeline.json  # when each stroke appeared
 ```
 
 - iOS / iPadOS: `Documents/Notebooks`
@@ -71,6 +74,29 @@ iCloud Drive folder without changing the UI.
   the page you are looking at. Output is A4 at 72 dpi with vector PDF content
   and rasterized ink.
 
+## Audio workflow
+
+- Tap the red **record** button above the tool palette to record the page.
+  The microphone permission prompt appears the first time.
+- Write while recording. Each new stroke is timestamped against the audio clock.
+- Tap **Stop**. The clip and its timeline are saved inside the notebook package.
+- Press **play**: the page audio plays and the recorded strokes appear in the
+  order they were written. Pre-existing ink stays visible; scrub the slider to
+  jump around.
+- Record again to replace the clip, or use the **⋯** menu to delete it.
+- Recordings are per page in v1. Turning the page, adding/deleting a page,
+  importing a PDF, or leaving the editor stops recording and saves it.
+
+Limitations: erasing or undoing a stroke during a recording can make that
+stroke reveal at the edit time rather than when it was first drawn. Playback
+replays ink, not the eraser action. Clips shorter than half a second are
+discarded so an accidental tap on record cannot replace an existing recording.
+
+Mac Catalyst note: local debug builds only need the microphone usage string.
+If you sandbox or notarize the Mac app, add the
+`com.apple.security.device.audio-input` entitlement or macOS will block the
+microphone.
+
 ## Phases
 
 | Phase | Scope | Status |
@@ -78,7 +104,7 @@ iCloud Drive folder without changing the UI.
 | 0 | Xcode project, library, notebook packages | done |
 | 1 | PencilKit canvas, tools, pages, backgrounds | done |
 | 2 | PDF import/annotation, export/print | done |
-| 3 | Audio recording + stroke timeline replay | next |
+| 3 | Audio recording + stroke timeline replay | done |
 | 4 | iPhone capture/reader, Mac polish, app icon | |
 | 5 | iCloud Drive folder sync, conflict tests, device install | |
 
