@@ -5,7 +5,7 @@ enum StorageLocation {
         let fileManager = FileManager.default
         let base: URL
 
-        #if os(macOS)
+        #if targetEnvironment(macCatalyst)
         base = (try? fileManager.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,

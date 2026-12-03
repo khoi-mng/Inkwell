@@ -25,6 +25,11 @@ open Inkwell.xcodeproj
 2. Choose your team under **Signing & Capabilities** (personal Apple ID works).
 3. Pick an iPad/iPhone simulator or **My Mac**, then Run.
 
+The Mac target is **Mac Catalyst**, not native macOS: PencilKit's `PKCanvasView`
+does not exist on native macOS, so Catalyst is what lets the Mac app reuse the
+iPad canvas and the exact same `.drawing` files. Re-run `xcodegen generate`
+after pulling changes to `project.yml`.
+
 Bundle ID is `com.inkwell.app` — change it and the display name to whatever you like.
 
 ## Install on device with AltStore
@@ -45,11 +50,11 @@ Notebooks/
 └── <uuid>.nb/
     ├── manifest.json
     └── pages/
-        └── <uuid>.drawing     # PencilKit data, Phase 1
+        └── <uuid>.drawing     # PencilKit PKDrawing data
 ```
 
-- iOS: `Documents/Notebooks`
-- macOS: `~/Library/Application Support/Notebooks`
+- iOS / iPadOS: `Documents/Notebooks`
+- Mac Catalyst: `~/Library/Containers/com.inkwell.app/Data/Library/Application Support/Notebooks`
 
 The store is behind an actor (`NotebookStore`) so the location can move to an
 iCloud Drive folder without touching the UI.
@@ -58,9 +63,9 @@ iCloud Drive folder without touching the UI.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | Xcode project, library, notebook packages | this scaffold |
-| 1 | PencilKit canvas, tools, pages, templates | next |
-| 2 | PDF import/annotation, export/print | |
+| 0 | Xcode project, library, notebook packages | done |
+| 1 | PencilKit canvas, tools, pages, backgrounds | done |
+| 2 | PDF import/annotation, export/print | next |
 | 3 | Audio recording + stroke timeline replay | |
 | 4 | iPhone capture/reader, Mac polish, app icon | |
 | 5 | iCloud Drive folder sync, conflict tests, device install | |

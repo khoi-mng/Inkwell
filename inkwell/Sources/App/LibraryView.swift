@@ -23,7 +23,9 @@ struct LibraryView: View {
                     }
                 }
                 .navigationDestination(for: NotebookManifest.self) { notebook in
-                    NotebookView(notebook: notebook)
+                    NotebookView(notebook: notebook) {
+                        Task { await model.reload() }
+                    }
                 }
                 .sheet(isPresented: $isCreating) {
                     NotebookTitleSheet(
@@ -59,6 +61,10 @@ struct LibraryView: View {
                             .background(.red.opacity(0.85))
                     }
                 }
+        }
+        .onAppear {
+            // Pick up page/notebook edits made inside the editor.
+            Task { await model.reload() }
         }
     }
 

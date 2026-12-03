@@ -9,9 +9,10 @@ Not a clone: no GoodNotes assets, icons, name, or trade dress.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Platforms | iPad, iPhone, macOS (one SwiftUI multiplatform target) | PencilKit gives the only acceptable Apple Pencil latency |
+| Platforms | iPad, iPhone, Mac (Mac Catalyst) | `PKCanvasView` exists on iOS and Catalyst, not native macOS; Catalyst reuses one canvas and one file format |
 | Windows | Out of v1 | iCloud has no good Windows story; Mac covers desktop |
 | Ink | PencilKit | Pressure, tilt, palm rejection, hover, Scribble for free |
+| Page geometry | Fixed 1024×1448 page points, scaled to fit the window | Stroke coordinates must be identical on iPad, iPhone and Mac |
 | Sync | Shared folder in iCloud Drive via document picker | Works with AltStore/free signing; no CloudKit entitlement |
 | Signing | AltStore, free Apple ID | No $99/yr; 7-day refresh, no iCloud entitlement |
 | Notebook format | Folder package with `manifest.json` + per-page files | Page-level conflicts instead of whole-notebook corruption |
@@ -35,11 +36,22 @@ security-scoped iCloud Drive folder later.
 ## Phases
 
 0. Project + library + package storage (done)
-1. PencilKit canvas, tool palette, pages, backgrounds
+1. PencilKit canvas, tool palette, pages, backgrounds (done)
 2. PDF import/annotation, PDF export/print
 3. Audio recording + stroke timeline replay
 4. iPhone capture/reader, Mac polish, icon
 5. iCloud Drive folder sync + conflict handling, device install
+
+## Canvas notes (Phase 1)
+
+- `PKCanvasView` lives inside a `UIViewRepresentable` at canonical page size.
+- The page is scaled with `.scaleEffect` to fit; no resize, so ink coordinates
+  survive iPad ↔ iPhone ↔ Mac.
+- Autosave: 600 ms debounce per page, flushed when leaving the editor and when
+  switching pages. File writes are atomic.
+- Eraser is `PKEraserTool(.bitmap, width:)`; highlighter is `PKInkingTool(.marker)`.
+- Finger drawing is on by default so the app is testable before an Apple Pencil
+  arrives. Turn it off in the page options menu for palm rejection.
 
 ## Sync design (Phase 5)
 

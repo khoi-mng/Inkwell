@@ -33,6 +33,8 @@ actor NotebookStore {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
+    // MARK: - Notebooks
+
     func loadAll() throws -> [NotebookManifest] {
         let entries = try FileManager.default.contentsOfDirectory(
             at: root,
@@ -58,16 +60,92 @@ actor NotebookStore {
     }
 
     func rename(id: UUID, to title: String) throws -> NotebookManifest {
-        let package = packageURL(for: id)
-        var manifest = try readManifest(in: package)
+        var manifest = try readManifest(in: packageURL(for: id))
         manifest.title = title
-        manifest.modifiedAt = Date()
-        try write(manifest, to: package)
-        return manifest
+        return try persist(manifest, notebookID: id)
     }
 
     func delete(id: UUID) throws {
         try FileManager.default.removeItem(at: packageURL(for: id))
+    }
+
+    // MARK: - Pages
+
+    func insertPage(_ page: PageRef, notebookID: UUID, after pageID: UUID?) throws -> NotebookManifest {
+        var manifest = try readManifest(in: packageURL(for: notebookID))
+
+        let index: Int
+        if let pageID, let existing = manifest.pages.firstIndex(where: { $0.id == pageID }) {
+            index = existing + 1
+        } else {
+            index = manifest.pages.count
+        }
+        manifest.pages.insert(page, at: index)
+
+        try FileManager.default.createDirectory(
+            at: pagesURL(for: notebookID),
+            withIntermediateDirectories: true
+        )
+        return try persist(manifest, notebookID: notebookID)
+    }
+
+    func removePage(_ pageID: UUID, notebookID: UUID) throws -> NotebookManifest {
+        var manifest = try readManifest(in: packageURL(for: notebookID))
+        manifest.pages.removeAll { $0.id == pageID }
+        if manifest.pages.isEmpty {
+            manifest.pages = [PageRef()]
+        }
+
+        try? FileManager.default.removeItem(
+            at: pagesURL(for: notebookID).appendingPathComponent("\(pageID.uuidString).drawing")
+        )
+        return try persist(manifest, notebookID: notebookID)
+    }
+
+    func setBackground(_ background: PageBackground, pageID: UUID, notebookID: UUID) throws -> NotebookManifest {
+        var manifest = try readManifest(in: packageURL(for: notebookID))
+        guard let index = manifest.pages.firstIndex(where: { $0.id == pageID }) else {
+            return manifest
+        }
+        manifest.pages[index].background = background
+        return try persist(manifest, notebookID: notebookID)
+    }
+
+    func savePages(_ pages: [PageRef], notebookID: UUID) throws -> NotebookManifest {
+        var manifest = try readManifest(in: packageURL(for: notebookID))
+        manifest.pages = pages
+        return try persist(manifest, notebookID: notebookID)
+    }
+
+    // MARK: - Drawings
+
+    func saveDrawing(notebookID: UUID, pageID: UUID, data: Data) throws {
+        let directory = pagesURL(for: notebookID)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try data.write(to: drawingURL(notebookID: notebookID, pageID: pageID), options: .atomic)
+    }
+
+    func loadDrawing(notebookID: UUID, pageID: UUID) throws -> Data? {
+        let url = drawingURL(notebookID: notebookID, pageID: pageID)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Data(contentsOf: url)
+    }
+
+    // MARK: - Private
+
+    private func pagesURL(for notebookID: UUID) -> URL {
+        packageURL(for: notebookID).appendingPathComponent("pages", isDirectory: true)
+    }
+
+    private func drawingURL(notebookID: UUID, pageID: UUID) -> URL {
+        pagesURL(for: notebookID).appendingPathComponent("\(pageID.uuidString).drawing")
+    }
+
+    private func persist(_ manifest: NotebookManifest, notebookID: UUID) throws -> NotebookManifest {
+        var updated = manifest
+        updated.modifiedAt = Date()
+        try write(updated, to: packageURL(for: notebookID))
+        return updated
     }
 
     private func readManifest(in package: URL) throws -> NotebookManifest {
