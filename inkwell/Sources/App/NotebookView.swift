@@ -54,6 +54,10 @@ struct NotebookView: View {
                     onUndo: { canvas.undo() },
                     onRedo: { canvas.redo() }
                 )
+            } else if model.currentPage?.hasAudio == true {
+                // Reading mode keeps recordings visible and playable; ink
+                // replay itself needs the editor canvas.
+                AudioBar(model: model, allowsRecording: false)
             }
         }
         .background(Color(uiColor: .systemGroupedBackground))
@@ -75,8 +79,10 @@ struct NotebookView: View {
             Task {
                 await model.stopRecording()
                 await model.flushDrawings()
+                // Let the library reload (and sync) only after the last
+                // drawing is on disk.
+                onClose?()
             }
-            onClose?()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {

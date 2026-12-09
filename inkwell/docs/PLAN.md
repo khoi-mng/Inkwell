@@ -42,7 +42,7 @@ security-scoped iCloud Drive folder later.
 2. PDF import/annotation, PDF export/print (done)
 3. Audio recording + stroke timeline replay (done)
 4. iPhone capture/reader, Mac polish, icon (done)
-5. iCloud Drive folder sync + conflict handling, device install
+5. iCloud Drive folder sync + conflict handling, device install (code done; needs a two-device test)
 
 ## Canvas notes (Phase 1)
 
@@ -68,23 +68,28 @@ security-scoped iCloud Drive folder later.
 - PDF pages keep the import's own layout; the blank/lined/grid background menu
   is hidden for them.
 
-## Audio notes (Phase 3)
+## Audio notes (Phase 3, schema 4)
 
-- Recordings are **per page** in v1: `audio/<page-id>.m4a` plus
-  `audio/<page-id>.timeline.json`. The manifest stores `audioPath` and
-  `audioDuration` on the page.
+- Recordings are **per page**, and a page can hold several: every clip gets its
+  own `audio/<clip-id>.m4a` and `audio/<clip-id>.timeline.json`, listed in
+  `PageRef.audioClips`. Schema 3 stored one `audioPath`/`audioDuration` per page
+  and replaced it on re-record; those manifests are migrated on decode into a
+  single clip whose id is the page id, so the existing files stay reachable.
 - Recording writes AAC mono at 44.1 kHz / 64 kbps into the temporary directory;
   on stop it is copied into the notebook package atomically. A failed start
-  never destroys an existing recording.
+  never destroys an existing recording, and a new clip is appended instead of
+  replacing older ones.
 - PencilKit strokes have no timestamps, so every drawing change is diffed by a
   stable FNV-1a fingerprint over the stroke geometry. New strokes are tagged
   with the audio clock's current time. Fingerprints survive relaunch; Swift's
   `Hasher` would not.
 - Playback uses a separate read-only `PKCanvasView` overlay, so the live canvas
-  and its undo stack are never modified. Strokes without a timestamp (drawn
-  outside the recording) stay visible.
+  and its undo stack are never modified. Strokes without a timestamp in that
+  clip (drawn before the clip or during another clip) stay visible.
 - Recording stops on page switch, page add/delete, PDF import, app backgrounding
   and leaving the editor.
+- Reading mode shows the page's clips and plays audio, but does not run the ink
+  replay overlay; replay needs the editor canvas.
 - Limitation: erasing or undoing during a recording can move a stroke's reveal
   time to the edit time; playback reveals ink but does not replay erasures.
 
@@ -102,20 +107,40 @@ security-scoped iCloud Drive folder later.
   in v1.
 - Compact width collapses Import/Export/background/delete into a **More** menu
   and keeps Add Page and Pages as direct buttons.
-- Reader zoom resets per page. Audio playback is stopped when entering reader
-  mode; the recording itself stays on the page.
+- Reader zoom resets per page. Recordings stay playable in reader mode through
+  the chip bar; entering reader mode stops playback started in the editor.
 
-## Sync design (Phase 5)
+## Sync notes (Phase 5)
 
-- User picks a folder in iCloud Drive once (document picker).
-- Persist a security-scoped bookmark; resolve on launch.
-- Coordinate reads/writes with `NSFileCoordinator`.
-- Conflict policy: per-page last-writer-wins using `NSFileVersion`; never merge drawings.
-- Reconcile on foreground; no background daemon.
+- The user picks a folder in iCloud Drive through a folder document picker. The
+  returned URL is security-scoped; a `.minimalBookmark` is stored in
+  `UserDefaults` while the scope is open, and every later use resolves it and
+  calls `startAccessingSecurityScopedResource()`. No iCloud/CloudKit
+  entitlement is needed, so free signing works.
+- Sync is a two-way mirror of `<uuid>.nb` packages between the local root and
+  the picked folder (`NotebookMirror`). Other files in the folder are ignored.
+- Notebooks present on one side only are copied whole.
+- Pages present on both sides are merged per page: the `pages/<id>.drawing`
+  with the newer modification date wins, and the whole page (background, PDF
+  index) follows it. Ink is never merged stroke by stroke.
+- Recordings and PDFs are append-only: the merge keeps the union of clips and
+  copies any missing `.m4a`, `.timeline.json` or PDF file. Files are written
+  through a temporary sibling and replaced, so a half-written copy never
+  overwrites a good one.
+- Page order and title come from the manifest with the newer `modifiedAt`; the
+  merged manifest is written to both sides so the next run is a no-op.
+- Sync runs only while the library is on screen (on appear, on foreground, after
+  closing a notebook, and from **Sync Now**). Nothing runs in the background
+  and no notebook is edited while its files are copied.
+- `NSFileCoordinator` is not used yet; FileProvider already serializes downloads
+  for the folder, and the app never writes while editing.
+- Known v1 gaps: deletions do not propagate (a page or notebook deleted on one
+  device returns from the other), and two devices editing the same notebook at
+  the same time can still lose the loser's last page edit.
 
 ## Open questions
 
 - Notebook templates beyond blank/lined/grid?
-- Audio: multi-page lecture recording instead of one clip per page?
+- Audio: one recording that spans several pages instead of per-page clips?
 - Page size: fixed A4/Letter, or infinite canvas?
 - Max PDF size for import?

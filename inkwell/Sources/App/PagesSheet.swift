@@ -19,9 +19,15 @@ struct PagesSheet: View {
                             Spacer()
 
                             if page.hasAudio {
-                                Image(systemName: "waveform")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 3) {
+                                    Image(systemName: "waveform")
+
+                                    if page.audioClips.count > 1 {
+                                        Text("\(page.audioClips.count)")
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
 
                             Text(page.hasPDF ? "PDF" : page.background.displayName)

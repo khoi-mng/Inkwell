@@ -99,6 +99,15 @@ actor NotebookStore {
 
     func removePage(_ pageID: UUID, notebookID: UUID) throws -> NotebookManifest {
         var manifest = try readManifest(in: packageURL(for: notebookID))
+
+        // Delete the assets of the page being removed, including every
+        // recording it owns.
+        if let page = manifest.pages.first(where: { $0.id == pageID }) {
+            for clip in page.audioClips {
+                deleteAudio(notebookID: notebookID, clipID: clip.id)
+            }
+        }
+
         manifest.pages.removeAll { $0.id == pageID }
         if manifest.pages.isEmpty {
             manifest.pages = [PageRef()]
@@ -106,12 +115,6 @@ actor NotebookStore {
 
         try? FileManager.default.removeItem(
             at: pagesURL(for: notebookID).appendingPathComponent("\(pageID.uuidString).drawing")
-        )
-        try? FileManager.default.removeItem(
-            at: audioURL(notebookID: notebookID, pageID: pageID)
-        )
-        try? FileManager.default.removeItem(
-            at: timelineURL(notebookID: notebookID, pageID: pageID)
         )
         return try persist(manifest, notebookID: notebookID)
     }
@@ -152,22 +155,22 @@ actor NotebookStore {
 
     // MARK: - Audio
 
-    nonisolated func audioURL(notebookID: UUID, pageID: UUID) -> URL {
+    nonisolated func clipURL(notebookID: UUID, clipID: UUID) -> URL {
         packageURL(for: notebookID)
             .appendingPathComponent("audio", isDirectory: true)
-            .appendingPathComponent("\(pageID.uuidString).m4a")
+            .appendingPathComponent("\(clipID.uuidString).m4a")
     }
 
-    nonisolated func timelineURL(notebookID: UUID, pageID: UUID) -> URL {
+    nonisolated func timelineURL(notebookID: UUID, clipID: UUID) -> URL {
         packageURL(for: notebookID)
             .appendingPathComponent("audio", isDirectory: true)
-            .appendingPathComponent("\(pageID.uuidString).timeline.json")
+            .appendingPathComponent("\(clipID.uuidString).timeline.json")
     }
 
     /// Moves a finished recording from the temporary directory into the
     /// notebook package and returns its notebook-relative path.
-    func saveAudioFile(_ source: URL, notebookID: UUID, pageID: UUID) throws -> String {
-        let destination = audioURL(notebookID: notebookID, pageID: pageID)
+    func saveAudioFile(_ source: URL, notebookID: UUID, clipID: UUID) throws -> String {
+        let destination = clipURL(notebookID: notebookID, clipID: clipID)
         try FileManager.default.createDirectory(
             at: destination.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -177,11 +180,11 @@ actor NotebookStore {
         try data.write(to: destination, options: .atomic)
         try? FileManager.default.removeItem(at: source)
 
-        return "audio/\(pageID.uuidString).m4a"
+        return "audio/\(clipID.uuidString).m4a"
     }
 
-    func saveTimeline(_ timeline: StrokeTimeline, notebookID: UUID, pageID: UUID) throws {
-        let url = timelineURL(notebookID: notebookID, pageID: pageID)
+    func saveTimeline(_ timeline: StrokeTimeline, notebookID: UUID, clipID: UUID) throws {
+        let url = timelineURL(notebookID: notebookID, clipID: clipID)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -190,25 +193,26 @@ actor NotebookStore {
         try data.write(to: url, options: .atomic)
     }
 
-    func loadTimeline(notebookID: UUID, pageID: UUID) throws -> StrokeTimeline? {
-        let url = timelineURL(notebookID: notebookID, pageID: pageID)
+    func loadTimeline(notebookID: UUID, clipID: UUID) throws -> StrokeTimeline? {
+        let url = timelineURL(notebookID: notebookID, clipID: clipID)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let data = try Data(contentsOf: url)
         return try decoder.decode(StrokeTimeline.self, from: data)
     }
 
-    func deleteAudio(notebookID: UUID, pageID: UUID) {
+    func deleteAudio(notebookID: UUID, clipID: UUID) {
         try? FileManager.default.removeItem(
-            at: audioURL(notebookID: notebookID, pageID: pageID)
+            at: clipURL(notebookID: notebookID, clipID: clipID)
         )
         try? FileManager.default.removeItem(
-            at: timelineURL(notebookID: notebookID, pageID: pageID)
+            at: timelineURL(notebookID: notebookID, clipID: clipID)
         )
     }
 
-    func setAudio(
-        relativePath: String?,
-        duration: TimeInterval?,
+    /// Appends a recording to a page. Recordings are never replaced, so
+    /// recording again keeps the earlier clips.
+    func addAudioClip(
+        _ clip: AudioClip,
         pageID: UUID,
         notebookID: UUID
     ) throws -> NotebookManifest {
@@ -216,8 +220,22 @@ actor NotebookStore {
         guard let index = manifest.pages.firstIndex(where: { $0.id == pageID }) else {
             return manifest
         }
-        manifest.pages[index].audioPath = relativePath
-        manifest.pages[index].audioDuration = duration
+        manifest.pages[index].audioClips.append(clip)
+        return try persist(manifest, notebookID: notebookID)
+    }
+
+    func removeAudioClip(
+        _ clipID: UUID,
+        pageID: UUID,
+        notebookID: UUID
+    ) throws -> NotebookManifest {
+        deleteAudio(notebookID: notebookID, clipID: clipID)
+
+        var manifest = try readManifest(in: packageURL(for: notebookID))
+        guard let index = manifest.pages.firstIndex(where: { $0.id == pageID }) else {
+            return manifest
+        }
+        manifest.pages[index].audioClips.removeAll { $0.id == clipID }
         return try persist(manifest, notebookID: notebookID)
     }
 

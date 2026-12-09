@@ -25,8 +25,15 @@ final class NotebookEditorModel {
     /// Non-nil while playback is active. Contains only the strokes revealed so
     /// far; the live canvas is hidden underneath.
     private(set) var replayDrawing: PKDrawing?
+    /// Recording currently loaded in the player (playing or paused).
+    private(set) var playbackClipID: UUID?
 
     var isPlaybackActive: Bool { replayDrawing != nil }
+
+    /// True when this recording is the one in the player, playing or paused.
+    func isActiveClip(_ clip: AudioClip) -> Bool {
+        playbackClipID == clip.id
+    }
 
     private let store: NotebookStore
     private var drawingCache: [UUID: Data] = [:]
@@ -290,27 +297,33 @@ final class NotebookEditorModel {
         let fileDuration = (try? AVAudioPlayer(contentsOf: tempURL))?.duration ?? 0
         let clipDuration = max(duration, fileDuration)
 
-        // A tap on record followed by leaving the page should not replace an
-        // existing clip with half a second of silence.
+        // A tap on record followed by leaving the page should not add an
+        // empty clip to the page.
         if clipDuration < 0.5 {
             try? FileManager.default.removeItem(at: tempURL)
             return
         }
 
         do {
+            let clipID = UUID()
             let relativePath = try await store.saveAudioFile(
                 tempURL,
                 notebookID: manifest.id,
-                pageID: pageID
+                clipID: clipID
             )
             try await store.saveTimeline(
                 StrokeTimeline(events: events),
                 notebookID: manifest.id,
-                pageID: pageID
+                clipID: clipID
             )
-            manifest = try await store.setAudio(
-                relativePath: relativePath,
+            let clip = AudioClip(
+                id: clipID,
+                path: relativePath,
                 duration: clipDuration,
+                createdAt: Date()
+            )
+            manifest = try await store.addAudioClip(
+                clip,
                 pageID: pageID,
                 notebookID: manifest.id
             )
@@ -321,21 +334,18 @@ final class NotebookEditorModel {
     }
 
     @MainActor
-    func deleteRecording() async {
-        if isRecording {
-            await stopRecording()
-        }
-        stopPlayback()
+    func deleteClip(_ clip: AudioClip) async {
+        guard let page = currentPage,
+              page.audioClips.contains(where: { $0.id == clip.id })
+        else { return }
 
-        guard let page = currentPage, page.hasAudio else { return }
+        if playbackClipID == clip.id {
+            stopPlayback()
+        }
+
         do {
-            await store.deleteAudio(
-                notebookID: manifest.id,
-                pageID: page.id
-            )
-            manifest = try await store.setAudio(
-                relativePath: nil,
-                duration: nil,
+            manifest = try await store.removeAudioClip(
+                clip.id,
                 pageID: page.id,
                 notebookID: manifest.id
             )
@@ -345,17 +355,65 @@ final class NotebookEditorModel {
     }
 
     @MainActor
-    func startPlayback() async {
-        guard !isRecording, !isPlaybackActive, !isPreparingPlayback else { return }
-        guard let page = currentPage, let path = page.audioPath else { return }
+    func deleteAllRecordings() async {
+        guard let clips = currentPage?.audioClips, !clips.isEmpty else { return }
+        if isRecording { await stopRecording() }
+        stopPlayback()
+
+        for clip in clips {
+            do {
+                guard let page = currentPage else { break }
+                manifest = try await store.removeAudioClip(
+                    clip.id,
+                    pageID: page.id,
+                    notebookID: manifest.id
+                )
+            } catch {
+                lastError = error.localizedDescription
+                break
+            }
+        }
+    }
+
+    /// Starts (or resumes) one recording. Without a clip id the newest clip on
+    /// the page plays.
+    @MainActor
+    func startPlayback(clipID: UUID? = nil) async {
+        guard !isRecording, !isPreparingPlayback, let page = currentPage else { return }
+
+        let requested = clipID.flatMap { id in page.audioClips.first { $0.id == id } }
+        guard let clip = requested ?? page.audioClips.last else { return }
+
+        // Changing clips while another one is loaded: stop it first.
+        if let current = playbackClipID, current != clip.id {
+            stopPlayback()
+        }
+
+        // The same clip is already loaded: resume instead of rebuilding
+        // the player and the replay drawing.
+        if playbackClipID == clip.id, let player = audioPlayer {
+            if player.currentTime >= player.duration - 0.05 {
+                player.currentTime = 0
+                playbackSeconds = 0
+                updateReplayDrawing(at: 0, force: true)
+            }
+            player.play()
+            isPlaying = true
+            startPlaybackTimer()
+            return
+        }
+
         isPreparingPlayback = true
         defer { isPreparingPlayback = false }
 
         lastError = nil
 
-        let url = store.assetURL(notebookID: manifest.id, relativePath: path)
+        let url = store.assetURL(
+            notebookID: manifest.id,
+            relativePath: clip.path
+        )
         guard FileManager.default.fileExists(atPath: url.path) else {
-            lastError = "The recording for this page is missing."
+            lastError = "That recording is missing from the notebook."
             return
         }
 
@@ -378,7 +436,7 @@ final class NotebookEditorModel {
 
             let timeline = (try? await store.loadTimeline(
                 notebookID: manifest.id,
-                pageID: page.id
+                clipID: clip.id
             )) ?? StrokeTimeline()
 
             guard currentPage?.id == page.id else {
@@ -391,7 +449,8 @@ final class NotebookEditorModel {
                 (key: StrokeKey.key(for: $0), stroke: $0)
             }
             playbackPageID = page.id
-            playbackDuration = max(player.duration, page.audioDuration ?? 0)
+            playbackClipID = clip.id
+            playbackDuration = max(player.duration, clip.duration)
             playbackSeconds = 0
             audioPlayer = player
             replayVisibleCount = -1
@@ -413,7 +472,7 @@ final class NotebookEditorModel {
     func togglePlayback() {
         if isPlaying {
             pausePlayback()
-        } else if let player = audioPlayer {
+        } else if isPlaybackActive, let player = audioPlayer {
             if player.currentTime >= player.duration - 0.05 {
                 player.currentTime = 0
                 playbackSeconds = 0
@@ -444,6 +503,7 @@ final class NotebookEditorModel {
         playbackSeconds = 0
         playbackDuration = 0
         playbackPageID = nil
+        playbackClipID = nil
         playbackTimes = [:]
         playbackStrokes = []
         replayVisibleCount = -1

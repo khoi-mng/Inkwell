@@ -1,14 +1,20 @@
 import Foundation
 import SwiftUI
 
-/// Record / play controls shown above the tool palette.
+/// Record and play controls for the current page.
+///
+/// Each recording stays on its own chip, so recording again keeps the earlier
+/// clips. The same bar is shown in reading mode with `allowsRecording: false`,
+/// which makes existing recordings visible and playable while reading.
 struct AudioBar: View {
     let model: NotebookEditorModel
+    var allowsRecording = true
 
-    @State private var confirmDelete = false
+    @State private var confirmDeleteAll = false
 
-    init(model: NotebookEditorModel) {
+    init(model: NotebookEditorModel, allowsRecording: Bool = true) {
         self.model = model
+        self.allowsRecording = allowsRecording
     }
 
     var body: some View {
@@ -16,30 +22,34 @@ struct AudioBar: View {
             if model.isRecording {
                 recording
             } else {
-                recordButton
+                if allowsRecording {
+                    recordButton
+                }
 
                 if model.isPlaybackActive {
                     playback
                 } else if let page = model.currentPage, page.hasAudio {
-                    ready(page)
-                } else {
+                    clipList(page)
+                } else if allowsRecording {
                     hint
                 }
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .background(.bar)
         .confirmationDialog(
-            "Delete this recording?",
-            isPresented: $confirmDelete,
+            "Delete all recordings on this page?",
+            isPresented: $confirmDeleteAll,
             titleVisibility: .visible
         ) {
-            Button("Delete Recording", role: .destructive) {
-                Task { await model.deleteRecording() }
+            Button("Delete All", role: .destructive) {
+                Task { await model.deleteAllRecordings() }
             }
         }
     }
+
+    // MARK: - Record
 
     private var recordButton: some View {
         Button {
@@ -51,8 +61,8 @@ struct AudioBar: View {
         }
         .buttonStyle(.borderless)
         .keyboardShortcut("r", modifiers: .command)
-        .help(model.currentPage?.hasAudio == true ? "Record again" : "Record audio for this page")
-        .accessibilityLabel(model.currentPage?.hasAudio == true ? "Record again" : "Record audio")
+        .help(hasClips ? "Record another clip" : "Record audio for this page")
+        .accessibilityLabel(hasClips ? "Record another clip" : "Record audio")
     }
 
     private var recording: some View {
@@ -82,34 +92,76 @@ struct AudioBar: View {
         }
     }
 
-    private func ready(_ page: PageRef) -> some View {
+    // MARK: - Clips
+
+    private func clipList(_ page: PageRef) -> some View {
         HStack(spacing: 10) {
-            Button {
-                Task { await model.startPlayback() }
-            } label: {
-                Image(systemName: "play.circle.fill")
-                    .font(.title3)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Play recording")
-
-            Text(timeText(page.audioDuration ?? 0))
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Menu {
-                Button(role: .destructive) {
-                    confirmDelete = true
-                } label: {
-                    Label("Delete Recording", systemImage: "trash")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(page.audioClips.enumerated()), id: \.element.id) { index, clip in
+                        clipChip(clip, number: index + 1)
+                    }
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+                .padding(.vertical, 1)
+            }
+
+            if allowsRecording {
+                Menu {
+                    Button(role: .destructive) {
+                        confirmDeleteAll = true
+                    } label: {
+                        Label("Delete All Recordings", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("Recording options")
             }
         }
     }
+
+    private func clipChip(_ clip: AudioClip, number: Int) -> some View {
+        let isActive = model.isActiveClip(clip)
+        let isPlaying = isActive && model.isPlaying
+
+        return Button {
+            if isPlaying {
+                model.pausePlayback()
+            } else {
+                Task { await model.startPlayback(clipID: clip.id) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.caption2)
+
+                Text(timeText(clip.duration))
+                    .font(.footnote.monospacedDigit())
+            }
+            .foregroundStyle(isActive ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(
+                        isActive
+                            ? Color.accentColor.opacity(0.18)
+                            : Color.secondary.opacity(0.12)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(role: .destructive) {
+                Task { await model.deleteClip(clip) }
+            } label: {
+                Label("Delete Recording", systemImage: "trash")
+            }
+        }
+        .accessibilityLabel("Recording \(number), \(timeText(clip.duration))")
+    }
+
+    // MARK: - Playback
 
     private var playback: some View {
         HStack(spacing: 10) {
@@ -136,6 +188,13 @@ struct AudioBar: View {
                 .foregroundStyle(.secondary)
                 .fixedSize()
 
+            if let position = clipPositionText {
+                Text(position)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+
             Button {
                 model.stopPlayback()
             } label: {
@@ -145,6 +204,22 @@ struct AudioBar: View {
             .buttonStyle(.borderless)
             .accessibilityLabel("Stop playback")
         }
+    }
+
+    private var clipPositionText: String? {
+        guard let page = model.currentPage,
+              let clipID = model.playbackClipID,
+              page.audioClips.count > 1,
+              let index = page.audioClips.firstIndex(where: { $0.id == clipID })
+        else { return nil }
+
+        return "\(index + 1)/\(page.audioClips.count)"
+    }
+
+    // MARK: - Helpers
+
+    private var hasClips: Bool {
+        model.currentPage?.hasAudio == true
     }
 
     private var hint: some View {

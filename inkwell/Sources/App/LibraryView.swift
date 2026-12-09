@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @Bindable var model: LibraryModel
@@ -7,27 +8,27 @@ struct LibraryView: View {
     @State private var newTitle = ""
     @State private var renaming: NotebookManifest?
     @State private var renameTitle = ""
+    @State private var sync = SyncModel()
+    @State private var isChoosingFolder = false
+    @State private var isEditorOpen = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
             content
                 .navigationTitle("Inkwell")
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            newTitle = ""
-                            isCreating = true
-                        } label: {
-                            Label("New Notebook", systemImage: "plus")
-                        }
-                        .keyboardShortcut("n", modifiers: .command)
-                        .help("Create a notebook")
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        syncMenu
+                        newNotebookButton
                     }
                 }
                 .navigationDestination(for: NotebookManifest.self) { notebook in
                     NotebookView(notebook: notebook) {
-                        Task { await model.reload() }
+                        Task { await reloadAndSync() }
                     }
+                    .onAppear { isEditorOpen = true }
+                    .onDisappear { isEditorOpen = false }
                 }
                 .sheet(isPresented: $isCreating) {
                     NotebookTitleSheet(
@@ -53,8 +54,26 @@ struct LibraryView: View {
                         onCancel: { renaming = nil }
                     )
                 }
+                .fileImporter(
+                    isPresented: $isChoosingFolder,
+                    allowedContentTypes: [.folder],
+                    allowsMultipleSelection: false
+                ) { result in
+                    switch result {
+                    case .success(let urls):
+                        guard let url = urls.first else { return }
+                        Task {
+                            await sync.useFolder(url)
+                            await model.reload()
+                        }
+                    case .failure(let error):
+                        // Cancelling the picker is reported as an error too.
+                        guard (error as NSError).code != NSUserCancelledError else { return }
+                        sync.report(error.localizedDescription)
+                    }
+                }
                 .safeAreaInset(edge: .bottom) {
-                    if let message = model.lastError {
+                    if let message = sync.lastError ?? model.lastError {
                         Text(message)
                             .font(.footnote)
                             .foregroundStyle(.white)
@@ -65,9 +84,78 @@ struct LibraryView: View {
                 }
         }
         .onAppear {
-            // Pick up page/notebook edits made inside the editor.
-            Task { await model.reload() }
+            // Pick up page/notebook edits and anything another device synced.
+            Task { await reloadAndSync() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            // Never mirror files while a notebook is open in the editor.
+            guard phase == .active, !isEditorOpen else { return }
+            Task { await reloadAndSync() }
+        }
+    }
+
+    /// Reloads the library and, when a sync folder is configured, mirrors it
+    /// first. The folder is resolved from its security-scoped bookmark.
+    @MainActor
+    private func reloadAndSync() async {
+        sync.refresh()
+
+        if sync.isConfigured, !isEditorOpen {
+            await sync.syncNow()
+        }
+
+        await model.reload()
+    }
+
+    private var newNotebookButton: some View {
+        Button {
+            newTitle = ""
+            isCreating = true
+        } label: {
+            Label("New Notebook", systemImage: "plus")
+        }
+        .keyboardShortcut("n", modifiers: .command)
+        .help("Create a notebook")
+    }
+
+    private var syncMenu: some View {
+        Menu {
+            if sync.isConfigured {
+                Button {
+                    Task {
+                        await sync.syncNow()
+                        await model.reload()
+                    }
+                } label: {
+                    Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(sync.isSyncing)
+
+                Button {
+                    isChoosingFolder = true
+                } label: {
+                    Label("Change Folder…", systemImage: "folder")
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    sync.stopSyncing()
+                } label: {
+                    Label("Stop Syncing", systemImage: "xmark.circle")
+                }
+            } else {
+                Button {
+                    isChoosingFolder = true
+                } label: {
+                    Label("Choose Sync Folder…", systemImage: "folder.badge.plus")
+                }
+            }
+        } label: {
+            Image(systemName: sync.isSyncing ? "arrow.triangle.2.circlepath" : "cloud")
+        }
+        .help(sync.folderName.map { "Sync folder: \($0)" } ?? "Set up folder sync")
+        .accessibilityLabel("Sync")
     }
 
     @ViewBuilder
