@@ -50,6 +50,8 @@ struct AudioBar: View {
                 .foregroundStyle(.red)
         }
         .buttonStyle(.borderless)
+        .keyboardShortcut("r", modifiers: .command)
+        .help(model.currentPage?.hasAudio == true ? "Record again" : "Record audio for this page")
         .accessibilityLabel(model.currentPage?.hasAudio == true ? "Record again" : "Record audio")
     }
 
@@ -75,6 +77,8 @@ struct AudioBar: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.red)
+            .keyboardShortcut("r", modifiers: .command)
+            .help("Stop and save the recording")
         }
     }
 

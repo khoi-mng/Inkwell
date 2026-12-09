@@ -9,10 +9,18 @@ struct NotebookView: View {
     @State private var showingDeletePage = false
     @State private var showImporter = false
     @State private var exportItem: ExportItem?
+    @State private var mode: EditorMode = .edit
+    @State private var didSetInitialMode = false
     @AppStorage("inkwell.allowFingerDrawing") private var allowFingerDrawing = true
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private let onClose: (() -> Void)?
+
+    private enum EditorMode: Equatable {
+        case read
+        case edit
+    }
 
     init(notebook: NotebookManifest, onClose: (() -> Void)? = nil) {
         self.onClose = onClose
@@ -21,8 +29,14 @@ struct NotebookView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            pageArea
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if mode == .read {
+                    readerArea
+                } else {
+                    pageArea
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if let message = model.lastError {
                 errorBanner(message)
@@ -30,15 +44,17 @@ struct NotebookView: View {
 
             pageNavigation
 
-            AudioBar(model: model)
+            if mode == .edit {
+                AudioBar(model: model)
 
-            ToolPalette(
-                tool: $model.tool,
-                canUndo: canvas.canUndo && !model.isPlaybackActive,
-                canRedo: canvas.canRedo && !model.isPlaybackActive,
-                onUndo: { canvas.undo() },
-                onRedo: { canvas.redo() }
-            )
+                ToolPalette(
+                    tool: $model.tool,
+                    canUndo: canvas.canUndo && !model.isPlaybackActive,
+                    canRedo: canvas.canRedo && !model.isPlaybackActive,
+                    onUndo: { canvas.undo() },
+                    onRedo: { canvas.redo() }
+                )
+            }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(model.manifest.title)
@@ -50,6 +66,9 @@ struct NotebookView: View {
             if let page = model.currentPage {
                 await model.ensureLoaded(page)
             }
+        }
+        .onAppear {
+            applyInitialModeIfNeeded()
         }
         .onDisappear {
             model.stopPlayback()
@@ -106,6 +125,30 @@ struct NotebookView: View {
     }
 
     // MARK: - Page
+
+    private var readerArea: some View {
+        Group {
+            if let page = model.currentPage {
+                if model.isLoaded(page) {
+                    PageReaderView(
+                        page: page,
+                        drawingData: model.data(for: page),
+                        pdfPage: model.pdfPage(for: page)
+                    )
+                    .id(page.id)
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("No pages", systemImage: "doc")
+                } description: {
+                    Text("Add a page to start writing.")
+                }
+            }
+        }
+    }
 
     private var pageArea: some View {
         GeometryReader { proxy in
@@ -173,6 +216,33 @@ struct NotebookView: View {
         return min(min(horizontal, vertical), 1)
     }
 
+    // MARK: - Mode
+
+    private var isCompact: Bool {
+        horizontalSizeClass == .compact
+    }
+
+    private func applyInitialModeIfNeeded() {
+        guard !didSetInitialMode else { return }
+        didSetInitialMode = true
+
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            mode = .read
+        }
+    }
+
+    private func setMode(_ newMode: EditorMode) {
+        guard newMode != mode else { return }
+
+        if newMode == .read {
+            if model.isRecording {
+                Task { await model.stopRecording() }
+            }
+            model.stopPlayback()
+        }
+        mode = newMode
+    }
+
     // MARK: - Chrome
 
     private var pageNavigation: some View {
@@ -183,6 +253,8 @@ struct NotebookView: View {
                 Image(systemName: "chevron.left")
             }
             .disabled(model.currentPageIndex <= 0)
+            .keyboardShortcut(.leftArrow, modifiers: .command)
+            .help("Previous page")
 
             Text("Page \(model.currentPageIndex + 1) of \(max(model.pageCount, 1))")
                 .font(.footnote.monospacedDigit())
@@ -194,6 +266,21 @@ struct NotebookView: View {
                 Image(systemName: "chevron.right")
             }
             .disabled(model.currentPageIndex >= model.pageCount - 1)
+            .keyboardShortcut(.rightArrow, modifiers: .command)
+            .help("Next page")
+
+            if mode == .read {
+                Divider()
+                    .frame(height: 16)
+
+                Button {
+                    setMode(.edit)
+                } label: {
+                    Label("Edit", systemImage: "pencil.tip")
+                        .font(.footnote)
+                }
+                .help("Open the drawing canvas")
+            }
         }
         .buttonStyle(.borderless)
         .padding(.vertical, 6)
@@ -217,9 +304,133 @@ struct NotebookView: View {
         .background(Color.red.opacity(0.85))
     }
 
+    // MARK: - Toolbar
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            modeButton
+        }
+
         ToolbarItemGroup(placement: .primaryAction) {
+            if isCompact && mode == .read {
+                moreMenu
+            } else if isCompact {
+                addPageButton
+                pagesButton
+                moreMenu
+            } else {
+                addPageButton
+                pagesButton
+                importButton
+                exportMenu
+                pageOptionsMenu
+            }
+        }
+    }
+
+    private var modeButton: some View {
+        Button {
+            setMode(mode == .read ? .edit : .read)
+        } label: {
+            Label(
+                mode == .read ? "Edit" : "Read",
+                systemImage: mode == .read ? "pencil.tip" : "book"
+            )
+        }
+        .help(mode == .read ? "Switch to the drawing canvas" : "Switch to reading mode")
+        .accessibilityLabel(mode == .read ? "Edit page" : "Read page")
+    }
+
+    private var addPageButton: some View {
+        Button {
+            Task { await model.addPage() }
+        } label: {
+            Label("Add Page", systemImage: "plus.rectangle.on.rectangle")
+        }
+        .keyboardShortcut("n", modifiers: [.command, .shift])
+        .help("Add a page after this one")
+    }
+
+    private var pagesButton: some View {
+        Button {
+            showPages = true
+        } label: {
+            Label("Pages", systemImage: "square.stack")
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .help("Show all pages")
+    }
+
+    private var importButton: some View {
+        Button {
+            showImporter = true
+        } label: {
+            Label("Import PDF", systemImage: "doc.badge.plus")
+        }
+        .help("Insert the pages of a PDF")
+    }
+
+    private var exportMenu: some View {
+        Menu {
+            exportContent
+        } label: {
+            Label("Export", systemImage: "square.and.arrow.up")
+        }
+        .help("Share or print this notebook")
+    }
+
+    private var pageOptionsMenu: some View {
+        Menu {
+            if let page = model.currentPage {
+                if page.hasPDF {
+                    Label("PDF Page", systemImage: "doc.richtext")
+                } else {
+                    Menu {
+                        backgroundContent
+                    } label: {
+                        Label("Background", systemImage: "square.grid.2x2")
+                    }
+                }
+                Divider()
+            }
+
+            Toggle(isOn: $allowFingerDrawing) {
+                Label("Finger Drawing", systemImage: "hand.draw")
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                showingDeletePage = true
+            } label: {
+                Label("Delete Page", systemImage: "trash")
+            }
+            .disabled(model.pageCount <= 1)
+        } label: {
+            Label("Page Options", systemImage: "ellipsis.circle")
+        }
+        .help("Page background and options")
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button {
+                showImporter = true
+            } label: {
+                Label("Import PDF", systemImage: "doc.badge.plus")
+            }
+
+            Divider()
+
+            Menu {
+                exportContent
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }
+
+            Divider()
+
             Button {
                 Task { await model.addPage() }
             } label: {
@@ -232,76 +443,80 @@ struct NotebookView: View {
                 Label("Pages", systemImage: "square.stack")
             }
 
-            Button {
-                showImporter = true
-            } label: {
-                Label("Import PDF", systemImage: "doc.badge.plus")
-            }
+            Divider()
 
-            Menu {
-                Button {
-                    exportAndShare(currentPageOnly: false)
-                } label: {
-                    Label("Share Notebook PDF", systemImage: "square.and.arrow.up")
-                }
-
-                Button {
-                    exportAndShare(currentPageOnly: true)
-                } label: {
-                    Label("Share This Page", systemImage: "square.and.arrow.up.on.square")
-                }
-
-                Divider()
-
-                Button {
-                    exportAndPrint(currentPageOnly: false)
-                } label: {
-                    Label("Print Notebook", systemImage: "printer")
-                }
-
-                Button {
-                    exportAndPrint(currentPageOnly: true)
-                } label: {
-                    Label("Print This Page", systemImage: "printer.dotmatrix")
-                }
-            } label: {
-                Label("Export", systemImage: "square.and.arrow.up")
-            }
-
-            Menu {
-                if let page = model.currentPage {
-                    if page.hasPDF {
-                        Label("PDF Page", systemImage: "doc.richtext")
-                    } else {
-                        ForEach(PageBackground.allCases, id: \.self) { background in
-                            Button {
-                                Task { await model.setBackground(background) }
-                            } label: {
-                                if page.background == background {
-                                    Label(background.displayName, systemImage: "checkmark")
-                                } else {
-                                    Text(background.displayName)
-                                }
-                            }
-                        }
+            if let page = model.currentPage {
+                if page.hasPDF {
+                    Label("PDF Page", systemImage: "doc.richtext")
+                } else {
+                    Menu {
+                        backgroundContent
+                    } label: {
+                        Label("Background", systemImage: "square.grid.2x2")
                     }
-                    Divider()
                 }
+            }
 
-                Toggle(isOn: $allowFingerDrawing) {
-                    Label("Finger Drawing", systemImage: "hand.draw")
-                }
+            Toggle(isOn: $allowFingerDrawing) {
+                Label("Finger Drawing", systemImage: "hand.draw")
+            }
 
-                Divider()
+            Divider()
 
-                Button(role: .destructive) {
-                    showingDeletePage = true
-                } label: {
-                    Label("Delete Page", systemImage: "trash")
-                }
-                .disabled(model.pageCount <= 1)
+            Button(role: .destructive) {
+                showingDeletePage = true
             } label: {
-                Label("Page Options", systemImage: "ellipsis.circle")
+                Label("Delete Page", systemImage: "trash")
+            }
+            .disabled(model.pageCount <= 1)
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .help("Import, export and page options")
+    }
+
+    @ViewBuilder
+    private var exportContent: some View {
+        Button {
+            exportAndShare(currentPageOnly: false)
+        } label: {
+            Label("Share Notebook PDF", systemImage: "square.and.arrow.up")
+        }
+
+        Button {
+            exportAndShare(currentPageOnly: true)
+        } label: {
+            Label("Share This Page", systemImage: "square.and.arrow.up.on.square")
+        }
+
+        Divider()
+
+        Button {
+            exportAndPrint(currentPageOnly: false)
+        } label: {
+            Label("Print Notebook", systemImage: "printer")
+        }
+
+        Button {
+            exportAndPrint(currentPageOnly: true)
+        } label: {
+            Label("Print This Page", systemImage: "printer.dotmatrix")
+        }
+    }
+
+    @ViewBuilder
+    private var backgroundContent: some View {
+        if let page = model.currentPage, !page.hasPDF {
+            ForEach(PageBackground.allCases, id: \.self) { background in
+                Button {
+                    Task { await model.setBackground(background) }
+                } label: {
+                    if page.background == background {
+                        Label(background.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(background.displayName)
+                    }
+                }
             }
         }
     }

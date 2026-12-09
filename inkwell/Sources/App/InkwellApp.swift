@@ -6,10 +6,20 @@ struct InkwellApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LibraryView(model: library)
+            content
                 .task {
                     await library.reload()
                 }
         }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        #if targetEnvironment(macCatalyst)
+        LibraryView(model: library)
+            .frame(minWidth: 820, minHeight: 620)
+        #else
+        LibraryView(model: library)
+        #endif
     }
 }

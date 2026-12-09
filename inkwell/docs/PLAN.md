@@ -13,6 +13,7 @@ Not a clone: no GoodNotes assets, icons, name, or trade dress.
 | Windows | Out of v1 | iCloud has no good Windows story; Mac covers desktop |
 | Ink | PencilKit | Pressure, tilt, palm rejection, hover, Scribble for free |
 | Page geometry | Fixed 1024×1448 page points, scaled to fit the window | Stroke coordinates must be identical on iPad, iPhone and Mac |
+| Reader | Whole-page bitmap in a zooming scroll view | A PDF layer and a PencilKit canvas cannot zoom together without blur and gesture conflicts |
 | Sync | Shared folder in iCloud Drive via document picker | Works with AltStore/free signing; no CloudKit entitlement |
 | Signing | AltStore, free Apple ID | No $99/yr; 7-day refresh, no iCloud entitlement |
 | Notebook format | Folder package with `manifest.json` + per-page files | Page-level conflicts instead of whole-notebook corruption |
@@ -40,7 +41,7 @@ security-scoped iCloud Drive folder later.
 1. PencilKit canvas, tool palette, pages, backgrounds (done)
 2. PDF import/annotation, PDF export/print (done)
 3. Audio recording + stroke timeline replay (done)
-4. iPhone capture/reader, Mac polish, icon (next)
+4. iPhone capture/reader, Mac polish, icon (done)
 5. iCloud Drive folder sync + conflict handling, device install
 
 ## Canvas notes (Phase 1)
@@ -86,6 +87,23 @@ security-scoped iCloud Drive folder later.
   and leaving the editor.
 - Limitation: erasing or undoing during a recording can move a stroke's reveal
   time to the edit time; playback reveals ink but does not replay erasures.
+
+## Reader notes (Phase 4)
+
+- Reading mode is a bitmap of the whole page (paper or PDF, then ink) shown in a
+  `UIScrollView` with pinch zoom, pan and double-tap. Rendering the page as one
+  image avoids trying to zoom a PDF layer and a PencilKit canvas in lockstep and
+  keeps reading gestures away from the drawing canvas.
+- The image renders at 2.5 px per page point and zoom stops at 1.25× the page's
+  real size (about 3.5× fit on iPhone), which keeps text sharp without holding a
+  50 MB bitmap.
+- iPhone defaults to reading mode; the pencil button switches to the existing
+  fit-to-page editor canvas for quick capture. Zoomed writing on iPhone is not
+  in v1.
+- Compact width collapses Import/Export/background/delete into a **More** menu
+  and keeps Add Page and Pages as direct buttons.
+- Reader zoom resets per page. Audio playback is stopped when entering reader
+  mode; the recording itself stays on the page.
 
 ## Sync design (Phase 5)
 

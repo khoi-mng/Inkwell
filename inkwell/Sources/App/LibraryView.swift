@@ -20,6 +20,8 @@ struct LibraryView: View {
                         } label: {
                             Label("New Notebook", systemImage: "plus")
                         }
+                        .keyboardShortcut("n", modifiers: .command)
+                        .help("Create a notebook")
                     }
                 }
                 .navigationDestination(for: NotebookManifest.self) { notebook in
@@ -75,6 +77,12 @@ struct LibraryView: View {
                 Label("No notebooks yet", systemImage: "book.closed")
             } description: {
                 Text("Create a notebook to start writing.")
+            } actions: {
+                Button("New Notebook") {
+                    newTitle = ""
+                    isCreating = true
+                }
+                .buttonStyle(.borderedProminent)
             }
         } else {
             List {
@@ -101,12 +109,29 @@ private struct NotebookRow: View {
     let notebook: NotebookManifest
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(notebook.title)
-                .font(.headline)
-            Text("\(notebook.pages.count) page\(notebook.pages.count == 1 ? "" : "s")")
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.accentColor.opacity(0.14))
+                .frame(width: 34, height: 44)
+                .overlay {
+                    Image(systemName: "book.closed")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(notebook.title)
+                    .font(.headline)
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    Text("\(notebook.pages.count) page\(notebook.pages.count == 1 ? "" : "s")")
+                    Text("·")
+                    Text(notebook.modifiedAt, style: .relative)
+                }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 2)
     }

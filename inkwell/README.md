@@ -3,8 +3,9 @@
 A GoodNotes-class handwriting notebook for **iPad, iPhone and Mac**, built from scratch.
 Personal project — own branding, own UI, own file format.
 
-Phase 3 complete: handwriting, pages, PDF import/annotation, PDF export and print,
-plus audio recording that replays your strokes. Sync lands in a later phase.
+Phase 4 complete: handwriting, pages, PDF import/annotation, PDF export and print,
+audio recording that replays your strokes, a zoomable reading mode, and a compact
+iPhone layout. Sync lands in a later phase.
 
 ## Requirements
 
@@ -97,6 +98,31 @@ If you sandbox or notarize the Mac app, add the
 `com.apple.security.device.audio-input` entitlement or macOS will block the
 microphone.
 
+## Reading and iPhone
+
+- The **book / pencil** button in the toolbar switches between reading and
+  editing. Reading mode renders the page to one image, so ink and imported PDFs
+  stay aligned while you pinch to zoom (up to 125% of the page's real size),
+  drag to pan, or double-tap to zoom in and out.
+- On iPhone the app opens notebooks in reading mode. Tap **Edit** under the page
+  or the pencil button to write with a finger. The phone is for quick capture
+  and reading; long writing is still better on iPad.
+- In a narrow window the toolbar keeps **Add Page** and **Pages** visible and
+  moves Import, Export, background and delete into the **More** menu.
+- Reader mode is also available on iPad and Mac, and zoom resets when you turn
+  the page.
+
+## Mac shortcuts
+
+| Action | Shortcut |
+|---|---|
+| New notebook | ⌘N |
+| Add page | ⇧⌘N |
+| Pages | ⇧⌘P |
+| Previous / next page | ⌘← / ⌘→ |
+| Record / stop recording | ⌘R |
+| Undo / redo | ⌘Z / ⇧⌘Z |
+
 ## Phases
 
 | Phase | Scope | Status |
@@ -105,7 +131,7 @@ microphone.
 | 1 | PencilKit canvas, tools, pages, backgrounds | done |
 | 2 | PDF import/annotation, export/print | done |
 | 3 | Audio recording + stroke timeline replay | done |
-| 4 | iPhone capture/reader, Mac polish, app icon | |
+| 4 | iPhone capture/reader, Mac polish, app icon | done |
 | 5 | iCloud Drive folder sync, conflict tests, device install | |
 
 ## Not in v1
